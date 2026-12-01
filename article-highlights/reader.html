@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>拾句</title>
+  <link rel="stylesheet" href="reader.css">
+  <script type="module" src="reader.mjs"></script>
+</head>
+<body>
+  <header class="toolbar">
+    <div class="toolbar-inner">
+      <div class="brand">
+        <img src="icons/32.png" width="28" height="28" alt="">
+        <span>拾句</span>
+      </div>
+      <nav class="actions" aria-label="阅读工具">
+        <a id="source-link" class="control source-link" hidden>查看原文 ↗</a>
+        <button id="translate" class="control translate" type="button" hidden>译成中文</button>
+        <button id="history-toggle" class="control history-toggle" type="button" aria-controls="history" aria-expanded="false" hidden>
+          划线 <span id="count" class="count">0</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <div id="workspace" class="workspace">
+    <main class="reading-column">
+      <p id="site" class="site" hidden></p>
+      <article id="article" hidden>
+        <h1 id="title"></h1>
+        <div id="content" class="content"></div>
+      </article>
+      <div id="read-state" class="read-state" role="status">正在打开阅读页…</div>
+    </main>
+    <aside id="history" class="history" aria-labelledby="history-title" hidden>
+      <header class="history-header">
+        <h2 id="history-title">这篇文章的划线</h2>
+        <button id="history-close" class="icon-button" aria-label="关闭划线列表" type="button">×</button>
+      </header>
+      <p id="history-empty" class="history-empty">在正文中选中文字，即可保存划线。</p>
+      <ol id="history-list" class="history-list"></ol>
+    </aside>
+  </div>
+  <button id="save" class="save-selection" type="button" aria-keyshortcuts="Alt+Shift+H" hidden>划线</button>
+  <p id="notice" class="notice" role="status" hidden></p>
+</body>
+</html>
