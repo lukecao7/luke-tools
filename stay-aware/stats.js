@@ -13,7 +13,7 @@
 .stats-view header { display: flex; gap: calc(10px * var(--stats-scale, 1)); align-items: center; margin-bottom: calc(16px * var(--stats-scale, 1)); }
 .stats-view h1 { white-space: nowrap; font-size: calc(16px * var(--stats-scale, 1)); margin: 0; font-weight: 600; }
 .stats-view header p { white-space: nowrap; font-size: calc(12px * var(--stats-scale, 1)); color: #7a7389; margin: calc(3px * var(--stats-scale, 1)) 0 0; }
-.stats-view .badge { flex-shrink: 0; white-space: nowrap; margin-left: auto; padding: calc(4px * var(--stats-scale, 1)) calc(7px * var(--stats-scale, 1)); border-radius: calc(5px * var(--stats-scale, 1)); background: #f5f3fc; color: #7461a0; font-size: calc(11px * var(--stats-scale, 1)); }
+.stats-view .badge { flex-shrink: 0; white-space: nowrap; margin-left: auto; padding: calc(4px * var(--stats-scale, 1)) calc(7px * var(--stats-scale, 1)); border-radius: calc(5px * var(--stats-scale, 1)); background: #fdf2f4; color: #b52343; font-size: calc(11px * var(--stats-scale, 1)); }
 .stats-view .total { display: flex; align-items: center; justify-content: space-between; gap: calc(16px * var(--stats-scale, 1)); background: #f7f6fa; border-radius: calc(10px * var(--stats-scale, 1)); padding: calc(12px * var(--stats-scale, 1)) calc(16px * var(--stats-scale, 1)); }
 .stats-view .total span { font-size: calc(12px * var(--stats-scale, 1)); color: #777180; }
 .stats-view .total strong { display: block; margin-top: calc(3px * var(--stats-scale, 1)); color: #534d66;
@@ -21,6 +21,23 @@
   font-variant-numeric: tabular-nums; white-space: nowrap; font-size: calc(28px * var(--stats-scale, 1)); line-height: 1.25; font-weight: 600; letter-spacing: -.5px; }
 .stats-view .total small { display: block; text-align: right; font-size: calc(11px * var(--stats-scale, 1)); line-height: 1.7; color: #8a8494; }
 .stats-view .total .stats-date { display: block; color: #696372; font-size: inherit; }
+.stats-view .round-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: calc(10px * var(--stats-scale, 1)); padding: calc(9px * var(--stats-scale, 1)) calc(14px * var(--stats-scale, 1));
+  border-radius: calc(9px * var(--stats-scale, 1)); background: #fff8f7; border: 1px solid #f4dfe3;
+  font-size: calc(12px * var(--stats-scale, 1)); color: #6e454e; }
+.stats-view .round-bar strong { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums; font-weight: 600; color: #a82846; white-space: nowrap; }
+.stats-view .spots { margin-top: calc(14px * var(--stats-scale, 1)); padding-top: calc(12px * var(--stats-scale, 1)); border-top: 1px solid #f0edf4; }
+.stats-view .spots h2 { margin: 0 0 calc(8px * var(--stats-scale, 1)); font-size: calc(12px * var(--stats-scale, 1)); font-weight: 600; color: #696372; }
+.stats-view .spot-list { display: flex; flex-direction: column; gap: calc(6px * var(--stats-scale, 1)); }
+.stats-view .spot-item { display: flex; align-items: center; gap: 8px; padding: calc(6px * var(--stats-scale, 1)) calc(8px * var(--stats-scale, 1));
+  border-radius: calc(8px * var(--stats-scale, 1)); background: #faf8fc; border: 1px solid #f0edf5; }
+.stats-view .spot-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; color: #473f57; text-decoration: none; font-size: calc(12px * var(--stats-scale, 1)); }
+.stats-view .spot-link:hover .spot-title { color: #b52343; text-decoration: underline; }
+.stats-view .spot-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stats-view .spot-time { flex-shrink: 0; padding: 1px 6px; border-radius: 99px; background: #f2edf8; color: #6e5f8c; font-size: calc(10px * var(--stats-scale, 1)); font-variant-numeric: tabular-nums; }
+.stats-view .spot-remove { all: unset; flex-shrink: 0; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; color: #9a92a8; cursor: pointer; font-size: 13px; }
+.stats-view .spot-remove:hover { background: #ece7f4; color: #524962; }
 .stats-view .distribution-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: calc(16px * var(--stats-scale, 1)) 0 calc(2px * var(--stats-scale, 1)); }
 .stats-view .distribution-heading h2 { margin: 0; font-size: calc(12px * var(--stats-scale, 1)); font-weight: 600; color: #696372; }
 .stats-view .distribution-heading span { font-size: calc(10px * var(--stats-scale, 1)); color: #938c9d; }
@@ -76,10 +93,13 @@
   .stats-view .total small { text-align: left; }
   .stats-view .total .stats-date { display: inline; margin-right: 6px; }
   .stats-view .badge { display: none; }
+  .stats-view .round-bar { flex-direction: column; align-items: flex-start; gap: 3px; }
 }
 `;
   const C = AwareCore;
   const HOURS = Array.from({length: 24}, (_, index) => (index + C.DAY_START_HOUR) % 24);
+  const SITE_COLOR = {bilibili: "#9587bc", xiaohongshu: "#c9859b", youtube: "#769dcc"};
+
 function duration(ms) {
   const seconds = Math.floor(Math.max(0, ms) / 1000);
   if (!seconds) return ms > 0 ? "不足 1 秒" : "0 分钟";
@@ -88,6 +108,13 @@ function duration(ms) {
   if (seconds % 3600 >= 60) parts.push(`${Math.floor(seconds / 60) % 60} 分`);
   if (seconds % 60) parts.push(`${seconds % 60} 秒`);
   return parts.join(" ");
+}
+function shortTimestamp(sec) {
+  const s = Math.max(0, Math.floor(sec || 0));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return h > 0
+    ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`
+    : `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
 }
 function hourLabel(hour) {
   return `${hour < C.DAY_START_HOUR ? "次日 " : ""}${String(hour).padStart(2, "0")}:00–${hour === 23 ? "次日 00" : String(hour + 1).padStart(2, "0")}:00`;
@@ -183,18 +210,24 @@ function siteCard(site) {
   };
 }
 
-  function create(container, {showBrand = true} = {}) {
+  function create(container, {showBrand = true, onRemoveSpot} = {}) {
     const view = document.createElement("div");
     view.className = "stats-view";
     view.innerHTML = `<style>${STYLE}</style>
-      ${showBrand ? '<header><img src="icons/48.png" width="32" height="32" alt=""><div class="brand-text"><h1>别刷忘了</h1><p>网页使用时长</p></div><span class="badge">常驻提醒</span></header>' : ''}
+      ${showBrand ? '<header><img src="icons/48.png" width="32" height="32" alt=""><div class="brand-text"><h1>别刷忘了</h1><p>30 分钟收尾提醒 · 不设每日上限</p></div><span class="badge">满 30 分钟模糊提醒</span></header>' : ''}
       <section class="total"><div><span>今日累计</span><strong class="stats-total">00:00:00</strong></div><small class="stats-status">正在读取记录</small></section>
+      <div class="round-bar"><span class="round-label">本轮连续浏览</span><strong class="round-value">00:00 / 30:00</strong></div>
+      <section class="spots" hidden><h2>稍后接着看</h2><div class="spot-list"></div></section>
       <div class="distribution-heading"><h2>每小时分布</h2><span>满格 60 分钟 · 浅色为次日</span></div>
       <section class="sites" aria-label="各网站使用时长与小时分布"></section>
       <details class="history"><summary>最近记录</summary><div class="history-rows"></div></details>
-      <footer><span class="footer-dot"></span>仅记录前台浏览 · 本机保存 90 个使用日</footer>`;
+      <footer><span class="footer-dot"></span>离开 45 分钟自动重置本轮 · 本机保存 90 天</footer>`;
     const cards = C.SITES.map(siteCard);
     view.querySelector(".sites").replaceChildren(...cards.map(card => card.element));
+    const roundLabel = view.querySelector(".round-label");
+    const roundValue = view.querySelector(".round-value");
+    const spotsSection = view.querySelector(".spots");
+    const spotList = view.querySelector(".spot-list");
     container.append(view);
     return {
       update(data) {
@@ -204,6 +237,61 @@ function siteCard(site) {
         date.className = "stats-date";
         date.textContent = data.date;
         status.replaceChildren(date, "06:00 – 次日 06:00");
+        const g = data.guard;
+        if (g) {
+          if (g.phase === "blocked") {
+            const mins = Math.max(1, Math.ceil((g.cooldownRemainingMs || 0) / 60000));
+            roundLabel.textContent = `本轮已满 30 分钟 · 离开满 45 分钟重置（还差约 ${mins} 分钟）`;
+            roundValue.textContent = C.format(g.activeMs);
+          } else if (g.phase === "overtime") {
+            roundLabel.textContent = `续看中（第 ${g.extendCount} 次）· 距下次提醒`;
+            roundValue.textContent = C.format(g.remainingMs);
+          } else if (g.phase === "finishing") {
+            roundLabel.textContent = "已满 30 分钟 · 看完当前这条后暂停";
+            roundValue.textContent = C.format(g.activeMs);
+          } else {
+            roundLabel.textContent = g.phase === "buffer" ? "本轮即将满 30 分钟（收尾缓冲中）" : "本轮连续浏览（满 30 分钟全屏模糊）";
+            roundValue.textContent = `${C.format(g.activeMs)} / 00:30:00`;
+          }
+        }
+        const spots = Array.isArray(data.savedSpots) ? data.savedSpots : [];
+        spotsSection.hidden = spots.length === 0;
+        if (spots.length > 0) {
+          spotList.replaceChildren(...spots.map(spot => {
+            const item = document.createElement("div");
+            item.className = "spot-item";
+            const link = document.createElement("a");
+            link.className = "spot-link";
+            link.href = spot.url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            const dot = document.createElement("i");
+            dot.className = "dot";
+            dot.style.background = SITE_COLOR[spot.site] || "#9587bc";
+            const title = document.createElement("span");
+            title.className = "spot-title";
+            title.textContent = spot.title;
+            title.title = spot.title;
+            link.append(dot, title);
+            if (spot.timeSec > 0) {
+              const tag = document.createElement("span");
+              tag.className = "spot-time";
+              tag.textContent = shortTimestamp(spot.timeSec);
+              link.append(tag);
+            }
+            const remove = document.createElement("button");
+            remove.type = "button";
+            remove.className = "spot-remove";
+            remove.setAttribute("aria-label", "删除这条稍后观看记录");
+            remove.textContent = "×";
+            remove.addEventListener("click", () => {
+              if (onRemoveSpot) onRemoveSpot(spot.id);
+              else chrome.runtime.sendMessage({type: "REMOVE_SPOT", id: spot.id}).catch(() => {});
+            });
+            item.append(link, remove);
+            return item;
+          }));
+        }
         cards.forEach(card => card.update(data));
         view.querySelector(".history-rows").replaceChildren(...(data.history.length ? data.history : [{date: data.date, ms: 0}]).map(d => row(d.date, d.ms)));
       },

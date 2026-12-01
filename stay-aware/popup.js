@@ -1,4 +1,9 @@
-const statistics = AwareStats.create(document.querySelector("main"));
+const statistics = AwareStats.create(document.querySelector("main"), {
+  onRemoveSpot: async id => {
+    await chrome.runtime.sendMessage({type: "REMOVE_SPOT", id}).catch(() => {});
+    await refresh();
+  }
+});
 async function refresh() {
   try {
     const data = await chrome.runtime.sendMessage({type: "DASHBOARD"});

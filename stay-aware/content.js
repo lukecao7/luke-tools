@@ -5,11 +5,12 @@
   const site = C.siteForUrl(location.href);
   if (!site) return;
   const name = C.SITES.find(s => s.id === site).label;
+  const FOCUS_STYLE_ID = "stay-aware-focus-style";
   const host = document.createElement("stay-aware-reminder");
   host.setAttribute("aria-label", "浏览时长常驻提醒");
   host.dataset.awareVersion = chrome.runtime.getManifest().version;
   const root = host.attachShadow({mode: "closed"});
-  const milestonePoint = phase => AwareHeart.PHASES[phase] / AwareHeart.MILESTONE_MS * 100;
+
   root.innerHTML = `
     <style>
       :host { all: initial !important; position: fixed !important; inset: 0 auto auto 0 !important;
@@ -29,7 +30,6 @@
       .summary { position: relative; height: calc(330px * var(--aware-scale, 1)); white-space: nowrap; }
       .heart-art { position: absolute; inset: 0 0 auto; height: calc(270px * var(--aware-scale, 1)); pointer-events: none; }
       .heart-canvas { display: block; width: 100%; height: 100%; pointer-events: auto; }
-      .heart-unavailable { display: block; text-align: center; font-size: calc(260px * var(--aware-scale, 1)); line-height: 1; color: #d33a66; }
       .time-switch, .stats-toggle, .details { pointer-events: auto; }
       .time-switch { all: unset; pointer-events: auto; position: absolute; top: calc(265px * var(--aware-scale, 1)); left: 50%; transform: translateX(-50%);
         display: block; padding: calc(3px * var(--aware-scale, 1)) calc(10px * var(--aware-scale, 1));
@@ -54,8 +54,7 @@
       .panel[data-side="up"] .details::before { bottom: auto; top: 100%; }
       .panel[data-align="left"] .details { right: auto; left: calc(-1px * var(--aware-scale, 1)); }
       .panel:is(:hover, :focus-visible) .details, .panel:has(.time-switch:focus-visible) .details { visibility: visible; opacity: 1; }
-      .panel[data-dragging="true"] .details { visibility: hidden; opacity: 0; }
-      .panel[data-statistics="true"] .details { visibility: hidden; opacity: 0; }
+      .panel[data-dragging="true"] .details, .panel[data-statistics="true"] .details, .panel[data-blocked="true"] .details { visibility: hidden; opacity: 0; }
       .panel[data-dragging="true"], .panel[data-dragging="true"] .time-switch { cursor: grabbing; }
       .detail-head { display: flex; justify-content: space-between; align-items: center; gap: calc(6px * var(--aware-scale, 1));
         margin-bottom: calc(10px * var(--aware-scale, 1)); font-size: calc(10px * var(--aware-scale, 1)); color: #81525e; }
@@ -65,20 +64,8 @@
       .detail-row span:last-child { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
         font-size: calc(12px * var(--aware-scale, 1)); font-variant-numeric: tabular-nums; color: #8a3449; }
       .note { margin-top: calc(9px * var(--aware-scale, 1)); padding-top: calc(8px * var(--aware-scale, 1)); border-top: calc(1px * var(--aware-scale, 1)) solid #f5e6eb; color: #81525e; font-size: calc(10px * var(--aware-scale, 1)); line-height: 1.6; }
-      .panel[data-level="hot"] .note { color: #a80f2b; }
-      .panel[data-status="error"] .heart-art { filter: grayscale(.8); opacity: .7; }
-      .panel[data-milestone="true"] { animation: aware-milestone var(--milestone-duration, ${AwareHeart.MILESTONE_MS}ms) ease both; }
-      .panel[data-milestone="true"] .details { visibility: hidden; opacity: 0; }
-      @keyframes aware-milestone {
-        0% { transform: scale(1); animation-timing-function: cubic-bezier(.22, 1, .36, 1); }
-        ${milestonePoint("grow")}%, ${milestonePoint("return")}% { transform: scale(var(--milestone-scale, 2)); }
-        ${milestonePoint("empty")}%, 100% { transform: scale(1); }
-      }
-      @keyframes aware-milestone-still {
-        0%, 100% { filter: drop-shadow(0 0 0 #e72c59); }
-        ${milestonePoint("grow")}%, ${milestonePoint("scatter")}% { filter: drop-shadow(0 0 7px #e72c5966); }
-        ${milestonePoint("return")}% { filter: drop-shadow(0 0 0 #e72c59); }
-      }
+      .panel[data-status="error"] .heart-art { opacity: .55; }
+
       .stats-panel { all: initial; box-sizing: border-box; position: fixed; inset: auto; margin: 0; padding: 0;
         border: 1px solid #e8e5ed; border-radius: 16px; background: #fff; color: #353443;
         box-shadow: 0 12px 40px #251b3824; overflow: hidden; display: none; }
@@ -91,32 +78,133 @@
       .stats-close:hover { background: #f5f3fa; }
       .stats-close:focus-visible { outline: 2px solid #8d81ca; outline-offset: 2px; }
       .stats-content { min-height: 0; overflow: auto; overscroll-behavior: contain; }
+
+      /* Gentle wrap-up / extension pill (shown only in buffer, finishing, overtime) */
+      .guard-pill { all: initial; box-sizing: border-box; position: fixed; top: 16px; left: 50%; transform: translateX(-50%);
+        margin: 0; padding: 8px 14px; border-radius: 999px;
+        background: rgba(255, 251, 249, 0.94); backdrop-filter: blur(14px);
+        border: 1px solid #f1d2d9; box-shadow: 0 6px 24px rgba(107, 29, 50, 0.14);
+        color: #6b2f3f; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+        font-size: 13px; line-height: 1.4; font-variant-numeric: tabular-nums;
+        display: none; align-items: center; gap: 10px; max-width: calc(100vw - 32px); color-scheme: light; }
+      .guard-pill:popover-open { display: flex; }
+      .guard-pill::backdrop { background: transparent; pointer-events: none; }
+      .guard-pill-dot { width: 8px; height: 8px; border-radius: 50%; background: #d46a3a; flex-shrink: 0; }
+      .guard-pill-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .guard-pill-action { all: unset; flex-shrink: 0; padding: 3px 10px; border-radius: 999px;
+        background: #b52343; color: #fff; font-size: 12px; font-weight: 500; cursor: pointer; }
+      .guard-pill-action:hover { background: #9b1d39; }
+      .guard-pill-action:focus-visible { outline: 2px solid #e05173; outline-offset: 2px; }
+      .guard-pill-action[hidden] { display: none; }
+
+      /* Warm frosted full-screen blur overlay (NO grayscale) */
+      .guard-overlay { all: initial; box-sizing: border-box; position: fixed; inset: 0; width: 100vw; height: 100vh;
+        margin: 0; padding: 24px; border: 0;
+        background: rgba(255, 249, 246, 0.74);
+        backdrop-filter: blur(26px) saturate(1.12);
+        -webkit-backdrop-filter: blur(26px) saturate(1.12);
+        display: none; place-items: center; overflow: auto;
+        font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+        color: #462b33; color-scheme: light; }
+      .guard-overlay:popover-open { display: grid; }
+      .guard-overlay::backdrop { background: rgba(255, 248, 245, 0.25); }
+      .guard-card { width: min(430px, 100%); padding: 30px 28px 24px; border-radius: 22px;
+        background: rgba(255, 253, 251, 0.96); border: 1px solid #f2dce1;
+        box-shadow: 0 20px 60px rgba(107, 29, 50, 0.14); text-align: center; }
+      .guard-badge { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
+        background: #fdf1f3; color: #b52343; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+      .guard-title { margin: 16px 0 8px; font-size: 24px; line-height: 1.3; font-weight: 600; color: #3c222a; }
+      .guard-desc { margin: 0 0 22px; font-size: 14px; line-height: 1.65; color: #75535d; }
+      .guard-actions { display: flex; flex-direction: column; gap: 10px; }
+      .guard-btn-primary { all: unset; box-sizing: border-box; width: 100%; padding: 13px 18px; border-radius: 12px;
+        background: #c53455; color: #fff; font-size: 15px; font-weight: 600; text-align: center; cursor: pointer;
+        box-shadow: 0 6px 18px rgba(197, 52, 85, 0.26); transition: background .15s ease, transform .1s ease; }
+      .guard-btn-primary:hover { background: #ad2947; }
+      .guard-btn-primary:active { transform: translateY(1px); }
+      .guard-btn-primary:focus-visible { outline: 2px solid #e05173; outline-offset: 3px; }
+      .guard-btn-secondary { all: unset; box-sizing: border-box; width: 100%; padding: 11px 16px; border-radius: 12px;
+        background: #fff6f7; border: 1px solid #efd5dc; color: #7b3546; font-size: 14px; font-weight: 500;
+        text-align: center; cursor: pointer; transition: background .15s ease; }
+      .guard-btn-secondary:hover { background: #fcecef; }
+      .guard-btn-secondary:focus-visible { outline: 2px solid #e05173; outline-offset: 2px; }
+      .guard-btn-secondary[hidden] { display: none; }
+
+      .guard-extend-wrap { margin-top: 18px; padding-top: 14px; border-top: 1px solid #f4e6ea; }
+      .guard-btn-link { all: unset; font-size: 13px; color: #9c7d86; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
+      .guard-btn-link:hover { color: #6f4c56; background: #faf1f3; }
+      .guard-btn-link:focus-visible { outline: 2px solid #e05173; outline-offset: 2px; }
+      .guard-btn-link[hidden] { display: none; }
+
+      .guard-wait-box { display: flex; flex-direction: column; gap: 10px; text-align: left; padding: 12px 14px;
+        border-radius: 12px; background: #fff7f8; border: 1px solid #f3dce2; }
+      .guard-wait-box[hidden] { display: none; }
+      .guard-wait-text { font-size: 13px; line-height: 1.5; color: #754a56; font-variant-numeric: tabular-nums; }
+      .guard-wait-track { height: 6px; border-radius: 999px; background: #f2dfe4; overflow: hidden; }
+      .guard-wait-bar { height: 100%; width: 0%; border-radius: 999px; background: #d46a3a; transition: width .2s linear; }
+      .guard-wait-actions { display: flex; gap: 8px; align-items: center; justify-content: flex-end; }
+      .guard-wait-cancel { all: unset; padding: 7px 12px; border-radius: 8px; font-size: 12px; color: #8c6b74; cursor: pointer; }
+      .guard-wait-cancel:hover { background: #f3e4e8; color: #59353f; }
+      .guard-wait-confirm { all: unset; padding: 7px 14px; border-radius: 8px; font-size: 13px; font-weight: 500;
+        background: #d46a3a; color: #fff; cursor: pointer; }
+      .guard-wait-confirm:hover:not(:disabled) { background: #be5a2d; }
+      .guard-wait-confirm:disabled { background: #e8d8dc; color: #9c868d; cursor: not-allowed; }
+      .guard-wait-confirm:focus-visible, .guard-wait-cancel:focus-visible { outline: 2px solid #e05173; outline-offset: 2px; }
+
       @media (prefers-reduced-motion: reduce) {
-        * { animation: none; transition: none; }
-        .panel[data-milestone="true"] { animation: aware-milestone-still var(--milestone-duration, ${AwareHeart.MILESTONE_MS}ms) ease both; }
+        * { animation: none !important; transition: none !important; }
       }
     </style>
-    <aside class="panel" popover="manual" tabindex="0" aria-label="常驻浏览时长；单击数字切换今日累计和本次浏览，悬停查看明细，拖动或用方向键移动">
+    <aside class="panel" popover="manual" tabindex="0" aria-label="常驻浏览时长；单击数字切换本轮连续、今日累计和本次浏览，悬停查看明细，拖动或用方向键移动">
       <div class="summary">
         <div class="heart-art"></div>
-        <button class="time-switch" type="button" aria-label="显示今日累计，单击切换为本次浏览" title="单击切换今日累计 / 本次浏览；每天早上 6 点开始新一天的统计"><span class="time" role="timer" aria-live="off">00:00:00</span></button>
+        <button class="time-switch" type="button" aria-label="显示本轮连续，单击切换显示方式" title="单击切换本轮连续 / 今日累计 / 本次浏览"><span class="time" role="timer" aria-live="off">00:00:00</span></button>
         <button class="stats-toggle" type="button" aria-expanded="false" aria-controls="aware-statistics" aria-label="时长分布" title="展开各网站的小时分布"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 12V8M8 12V3M13 12V6"/></svg></button>
       </div>
       <div class="details">
-        <div class="detail-head"><span>浏览时长明细 · 每日 6:00 起算</span><span class="state">正在连接</span></div>
+        <div class="detail-head"><span>浏览时长明细 · 满 30 分钟提醒</span><span class="state">正在连接</span></div>
+        <div class="detail-row"><span>本轮连续</span><span class="guard-time">00:00:00 / 30:00</span></div>
         <div class="detail-row"><span>今日累计</span><span class="total">00:00:00</span></div>
         <div class="detail-row"><span>${name}今日</span><span class="site">00:00:00</span></div>
-        <div class="detail-row"><span>本次浏览</span><span class="session">00:00:00</span></div>
-        <div class="note">单击时间切换 · 拖动调整位置</div>
+        <div class="detail-row"><span>${name}本次</span><span class="session">00:00:00</span></div>
+        <div class="note">满 30 分钟将全屏模糊提醒 · 离开 45 分钟重置</div>
       </div>
     </aside>
     <section class="stats-panel" id="aware-statistics" popover="manual" aria-label="浏览时长分布">
       <div class="stats-heading"><span>时长分布</span><button class="stats-close" type="button" aria-label="收起时长分布">收起</button></div>
       <div class="stats-content"></div>
+    </section>
+    <div class="guard-pill" popover="manual" role="status" aria-live="polite">
+      <span class="guard-pill-dot" aria-hidden="true"></span>
+      <span class="guard-pill-text"></span>
+      <button class="guard-pill-action" type="button" hidden></button>
+    </div>
+    <section class="guard-overlay" popover="manual" role="dialog" aria-modal="true" aria-labelledby="aware-guard-title">
+      <div class="guard-card">
+        <span class="guard-badge">本轮已满 30 分钟</span>
+        <h2 class="guard-title" id="aware-guard-title">先停一下吧</h2>
+        <p class="guard-desc"></p>
+        <div class="guard-actions">
+          <button class="guard-btn-primary" type="button">刷够了，关闭此页</button>
+          <button class="guard-btn-secondary" type="button" hidden>记下当前进度并关闭</button>
+        </div>
+        <div class="guard-extend-wrap">
+          <button class="guard-btn-link" type="button">多看 3 分钟</button>
+          <div class="guard-wait-box" hidden>
+            <div class="guard-wait-text"></div>
+            <div class="guard-wait-track"><div class="guard-wait-bar"></div></div>
+            <div class="guard-wait-actions">
+              <button class="guard-wait-cancel" type="button">算了，直接关掉</button>
+              <button class="guard-wait-confirm" type="button" disabled>确认，多看 3 分钟</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>`;
+
   const panel = root.querySelector(".panel");
   const timeEl = root.querySelector(".time");
   const timeButton = root.querySelector(".time-switch");
+  const guardTimeEl = root.querySelector(".guard-time");
   const totalEl = root.querySelector(".total");
   const siteEl = root.querySelector(".site");
   const sessionEl = root.querySelector(".session");
@@ -125,7 +213,29 @@
   const heart = AwareHeart.create(root.querySelector(".heart-art"));
   const statsButton = root.querySelector(".stats-toggle");
   const statsPanel = root.querySelector(".stats-panel");
-  const statistics = AwareStats.create(root.querySelector(".stats-content"), {showBrand: false});
+  const statistics = AwareStats.create(root.querySelector(".stats-content"), {
+    showBrand: false,
+    onRemoveSpot: async id => {
+      await chrome.runtime.sendMessage({type: "REMOVE_SPOT", id}).catch(() => {});
+      void heartbeat();
+    }
+  });
+  const guardPill = root.querySelector(".guard-pill");
+  const guardPillText = root.querySelector(".guard-pill-text");
+  const guardPillAction = root.querySelector(".guard-pill-action");
+  const guardOverlay = root.querySelector(".guard-overlay");
+  const guardBadge = root.querySelector(".guard-badge");
+  const guardTitle = root.querySelector(".guard-title");
+  const guardDesc = root.querySelector(".guard-desc");
+  const closePageBtn = root.querySelector(".guard-btn-primary");
+  const saveSpotBtn = root.querySelector(".guard-btn-secondary");
+  const extendLinkBtn = root.querySelector(".guard-btn-link");
+  const waitBox = root.querySelector(".guard-wait-box");
+  const waitText = root.querySelector(".guard-wait-text");
+  const waitBar = root.querySelector(".guard-wait-bar");
+  const waitCancelBtn = root.querySelector(".guard-wait-cancel");
+  const waitConfirmBtn = root.querySelector(".guard-wait-confirm");
+
   let statisticsOpen = false;
   let data = null;
   let receivedAt = 0;
@@ -140,47 +250,421 @@
   let idleTimer;
   let drag = null;
   let suppressClick = false;
-  let displayMode = "today";
+  let displayMode = "guard";
   let modeRevision = 0;
   let failure = false;
   let repairQueued = false;
   let appliedScale = 0;
-  let milestoneReading = null;
-  let milestoneTimer;
 
-  function stopMilestone() {
-    clearTimeout(milestoneTimer);
-    delete panel.dataset.milestone;
-    if (data) paintHeart(displayedDuration(), false);
+  // Guard state on the page
+  let guardBlocked = false;
+  let focusHideActive = false;
+  let focusBlurActive = false;
+  let autoplayDisabledForUrl = "";
+  let pausedByGuard = [];
+  let blockedVideoSnap = null;
+  let waitTimer = null;
+  let waitActive = false;
+  let waitElapsedMs = 0;
+  let waitLastTick = 0;
+  let extendingInFlight = false;
+
+  const MODES = ["guard", "today", "session"];
+  const MODE_LABEL = {guard: "本轮连续", today: "今日累计", session: `${name}本次`};
+
+  function formatMinSec(ms) {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    const m = Math.floor(s / 60), r = s % 60;
+    return `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
   }
-  function remindAtMilestone() {
-    const key = displayMode === "session" ? `session:${site}` : `today:${data.date}`;
-    const ms = displayMode === "session" ? data.sessionMs : data.totalMs;
-    const previous = milestoneReading;
-    const visible = document.visibilityState === "visible";
-    milestoneReading = {key, ms, at: data.at, visible};
-    // A fresh page, mode change or return from the background establishes a
-    // baseline. Only crossing a new five-minute boundary can animate the card.
-    if (!visible || !previous?.visible || previous.key !== key || ms < previous.ms
-      || data.at - previous.at > C.MAX_GAP || drag
-      || Math.floor(ms / 300000) <= Math.floor(previous.ms / 300000)) return;
-    stopMilestone();
-    const v = viewport();
-    const scale = Math.max(1, Math.min(2, (v.width - 24) / panel.offsetWidth, (v.height - 24) / panel.offsetHeight));
-    panel.style.setProperty("--milestone-scale", String(scale));
-    panel.style.setProperty("--milestone-duration", `${AwareHeart.MILESTONE_MS}ms`);
-    panel.style.transformOrigin = `${position.x * 100}% ${position.y * 100}%`;
-    panel.dataset.milestone = "true";
-    milestoneTimer = setTimeout(stopMilestone, AwareHeart.MILESTONE_MS + 150);
+  function formatClockSec(sec) {
+    const s = Math.max(0, Math.floor(sec || 0));
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    return h > 0
+      ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`
+      : `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
   }
-  panel.addEventListener("animationend", event => { if (event.target === panel) stopMilestone(); });
+  function formatChineseMinutes(ms) {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const mins = Math.floor(totalSec / 60);
+    const secs = totalSec % 60;
+    if (mins === 0) return `${secs} 秒`;
+    return secs === 0 ? `${mins} 分钟` : `${mins} 分 ${secs} 秒`;
+  }
+  function canonicalPageKey() {
+    try {
+      const u = new URL(location.href);
+      u.searchParams.delete("t");
+      u.hash = "";
+      return u.href;
+    } catch { return location.href; }
+  }
+  function buildTimestampedUrl(timeSec) {
+    try {
+      const u = new URL(location.href);
+      const sec = Math.max(0, Math.floor(timeSec || 0));
+      if (sec > 0) {
+        if (site === "youtube" && u.pathname === "/watch") {
+          u.searchParams.set("t", `${sec}s`);
+        } else if (site === "bilibili" && (/^\/video\//.test(u.pathname) || /^\/bangumi\//.test(u.pathname))) {
+          u.searchParams.set("t", String(sec));
+        }
+      }
+      return u.href;
+    } catch { return location.href; }
+  }
+
+  function visibleVideos() {
+    return [...document.querySelectorAll("video, bwp-video")].filter(video => {
+      const r = video.getBoundingClientRect();
+      const style = getComputedStyle(video);
+      return typeof video.paused === "boolean" && r.width > 0 && r.height > 0
+        && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth
+        && style.display !== "none" && style.visibility !== "hidden";
+    });
+  }
+  function inspectPrimaryVideo() {
+    const videos = visibleVideos();
+    if (!videos.length) return null;
+    videos.sort((a, b) => {
+      const aPlaying = !a.paused && !a.ended ? 1 : 0;
+      const bPlaying = !b.paused && !b.ended ? 1 : 0;
+      if (aPlaying !== bPlaying) return bPlaying - aPlaying;
+      const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+      return (rb.width * rb.height) - (ra.width * ra.height);
+    });
+    const v = videos[0];
+    const durationSec = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : 0;
+    const currentTimeSec = Number.isFinite(v.currentTime) && v.currentTime >= 0 ? v.currentTime : 0;
+    const remainingMs = durationSec > 0 ? Math.max(0, Math.round((durationSec - currentTimeSec) * 1000)) : 0;
+    return {
+      key: `${canonicalPageKey()}::${Math.round(durationSec)}`,
+      playing: !v.paused && !v.ended,
+      ended: Boolean(v.ended),
+      loop: Boolean(v.loop),
+      durationSec,
+      currentTimeSec,
+      remainingMs
+    };
+  }
+  function videoPlayback() {
+    const videos = visibleVideos();
+    if (!videos.length) return "browsing";
+    if (videos.some(video => !video.paused && !video.ended)) return "playing";
+    return videos.every(video => video.ended) ? "ended" : "paused";
+  }
+  function pauseAllPlayingVideos(remember = false) {
+    for (const v of document.querySelectorAll("video, bwp-video")) {
+      if (typeof v.pause !== "function" || v.paused || v.ended) continue;
+      if (remember && !pausedByGuard.includes(v)) pausedByGuard.push(v);
+      try { v.pause(); } catch { /* Ignore custom player restrictions. */ }
+    }
+  }
+  function resumePausedVideos() {
+    const list = pausedByGuard.splice(0);
+    for (const v of list) {
+      if (!v.isConnected || v.ended || typeof v.play !== "function") continue;
+      try { const p = v.play(); if (p?.catch) p.catch(() => {}); } catch { /* Ignore autoplay rejection. */ }
+    }
+  }
+
+  function focusCss(hideRecs, blurVideos) {
+    const rules = [];
+    if (hideRecs && site === "youtube") {
+      rules.push(`ytd-watch-flexy #secondary #related,
+        ytd-watch-flexy ytd-watch-next-secondary-results-renderer,
+        .ytp-ce-element,
+        .ytp-endscreen-content,
+        .ytp-autonav-endscreen-upnext-container,
+        .ytp-suggestion-set,
+        .ytp-videowall-still { display: none !important; }`);
+    }
+    if (hideRecs && site === "bilibili") {
+      rules.push(`.recommend-list-v1,
+        .reco_list,
+        #reco_list,
+        .rec-list,
+        .next-play,
+        .bpx-player-ending-related,
+        .bpx-player-ending-wrap .bpx-player-ending-related { display: none !important; }`);
+    }
+    if (blurVideos) {
+      // Pure blur only — never grayscale.
+      rules.push(`video, bwp-video { filter: blur(18px) !important; }`);
+    }
+    return rules.join("\n");
+  }
+  function disableAutoplayIfNeeded() {
+    if (autoplayDisabledForUrl === location.href) return;
+    if (site === "youtube") {
+      const btn = document.querySelector('.ytp-autonav-toggle-button[aria-checked="true"]');
+      if (btn) { btn.click(); autoplayDisabledForUrl = location.href; }
+    } else if (site === "bilibili") {
+      const btn = document.querySelector(".next-play .switch-button.on, .continuous-btn .switch-button.on");
+      if (btn) { btn.click(); autoplayDisabledForUrl = location.href; }
+    }
+  }
+  function syncFocusStyle(guard) {
+    const hideRecs = Boolean(guard?.hideRecommendations);
+    const blurVideos = Boolean(guard?.blocked);
+    const existing = document.getElementById(FOCUS_STYLE_ID);
+    if (!hideRecs && !blurVideos) {
+      if (existing) existing.remove();
+      focusHideActive = false;
+      focusBlurActive = false;
+      autoplayDisabledForUrl = "";
+      return;
+    }
+    const css = focusCss(hideRecs, blurVideos);
+    if (!css) {
+      if (existing) existing.remove();
+    } else if (!existing || focusHideActive !== hideRecs || focusBlurActive !== blurVideos) {
+      const target = document.head || document.documentElement;
+      if (target) {
+        const el = existing || document.createElement("style");
+        el.id = FOCUS_STYLE_ID;
+        el.textContent = css;
+        if (!existing) target.appendChild(el);
+      }
+    }
+    focusHideActive = hideRecs;
+    focusBlurActive = blurVideos;
+    if (hideRecs) disableAutoplayIfNeeded();
+  }
+
+  function resetExtendWait() {
+    clearInterval(waitTimer);
+    waitTimer = null;
+    waitActive = false;
+    waitElapsedMs = 0;
+    waitLastTick = 0;
+    extendingInFlight = false;
+    extendLinkBtn.hidden = false;
+    waitBox.hidden = true;
+    waitBar.style.width = "0%";
+    waitConfirmBtn.disabled = true;
+    waitConfirmBtn.textContent = "确认，多看 3 分钟";
+  }
+  function updateExtendWaitUI() {
+    const totalMs = (data?.guard?.waitSeconds || C.GUARD_WAIT_SECONDS) * 1000;
+    const clamped = Math.min(totalMs, waitElapsedMs);
+    const leftSec = Math.max(0, Math.ceil((totalMs - clamped) / 1000));
+    const pct = totalMs > 0 ? Math.min(100, (clamped / totalMs) * 100) : 100;
+    waitBar.style.width = `${pct}%`;
+    if (leftSec > 0) {
+      waitText.textContent = `稍等 ${leftSec} 秒后可多看 3 分钟（切走页面会暂停计时）`;
+      waitConfirmBtn.disabled = true;
+    } else {
+      waitText.textContent = "已等待完成。如果确实还需要继续，点击确认可多看 3 分钟。";
+      waitConfirmBtn.disabled = extendingInFlight;
+    }
+  }
+  function startExtendWait() {
+    if (waitActive) return;
+    waitActive = true;
+    waitElapsedMs = 0;
+    waitLastTick = performance.now();
+    extendLinkBtn.hidden = true;
+    waitBox.hidden = false;
+    updateExtendWaitUI();
+    const totalMs = (data?.guard?.waitSeconds || C.GUARD_WAIT_SECONDS) * 1000;
+    waitTimer = setInterval(() => {
+      const now = performance.now();
+      if (guardBlocked && document.visibilityState === "visible") {
+        waitElapsedMs += Math.max(0, Math.min(500, now - waitLastTick));
+      }
+      waitLastTick = now;
+      updateExtendWaitUI();
+      if (waitElapsedMs >= totalMs) {
+        clearInterval(waitTimer);
+        waitTimer = null;
+      }
+    }, 200);
+  }
+
+  function updateGuardUI(guard) {
+    if (!guard) return;
+    const prevBlocked = guardBlocked;
+    guardBlocked = Boolean(guard.blocked);
+    panel.dataset.blocked = String(guardBlocked);
+    syncFocusStyle(guard);
+
+    if (guardBlocked && !prevBlocked) {
+      const info = inspectPrimaryVideo();
+      blockedVideoSnap = info && info.currentTimeSec >= 5 && !info.ended
+        ? {timeSec: Math.floor(info.currentTimeSec), url: buildTimestampedUrl(info.currentTimeSec), title: document.title || name}
+        : null;
+      pauseAllPlayingVideos(true);
+      if (document.fullscreenElement) {
+        try { document.exitFullscreen().catch(() => {}); } catch { /* Ignore fullscreen exit errors. */ }
+      }
+      if (statisticsOpen) toggleStatistics(false);
+      resetExtendWait();
+    } else if (!guardBlocked && prevBlocked) {
+      blockedVideoSnap = null;
+      resetExtendWait();
+      if (guardOverlay.matches(":popover-open")) {
+        try { guardOverlay.hidePopover(); } catch { /* Ignore */ }
+      }
+    }
+
+    if (guardBlocked) {
+      pauseAllPlayingVideos(false);
+      if (guardPill.matches(":popover-open")) {
+        try { guardPill.hidePopover(); } catch { /* Ignore */ }
+      }
+      const isOvertime = guard.extendCount > 0;
+      const cooldownMins = Math.max(1, Math.ceil((guard.cooldownRemainingMs || 0) / 60000));
+      guardBadge.textContent = isOvertime
+        ? `3 分钟续看已到 · 第 ${guard.extendCount} 次`
+        : "本轮已满 30 分钟";
+      guardTitle.textContent = isOvertime ? "这 3 分钟看完了" : "先停一下吧";
+      guardDesc.textContent = `本轮已连续浏览 ${formatChineseMinutes(guard.activeMs)}。离开 B 站、小红书和 YouTube 满 45 分钟后自动重新计时（还差约 ${cooldownMins} 分钟）。`;
+      if (blockedVideoSnap) {
+        saveSpotBtn.hidden = false;
+        saveSpotBtn.textContent = `记下当前进度（${formatClockSec(blockedVideoSnap.timeSec)}）并关闭`;
+      } else {
+        saveSpotBtn.hidden = true;
+      }
+      if (!guardOverlay.matches(":popover-open")) {
+        try { guardOverlay.showPopover(); } catch { /* Retried in mount */ }
+      }
+      if (!prevBlocked) {
+        queueMicrotask(() => { try { closePageBtn.focus(); } catch { /* Ignore */ } });
+      }
+      return;
+    }
+
+    // Not blocked: manage gentle phase pill
+    const showPill = guard.phase === "buffer" || guard.phase === "finishing" || guard.phase === "overtime";
+    if (!showPill) {
+      if (guardPill.matches(":popover-open")) {
+        try { guardPill.hidePopover(); } catch { /* Ignore */ }
+      }
+      return;
+    }
+    if (guard.phase === "buffer") {
+      guardPillText.textContent = site === "xiaohongshu"
+        ? `本轮还剩 ${formatMinSec(guard.remainingMs)} · 满 30 分钟将全屏模糊提醒`
+        : `本轮还剩 ${formatMinSec(guard.remainingMs)} · 已隐藏推荐，看完这条就收工`;
+      guardPillAction.hidden = true;
+    } else if (guard.phase === "finishing") {
+      guardPillText.textContent = "已满 30 分钟 · 看完当前这条后自动暂停";
+      guardPillAction.textContent = "现在就停";
+      guardPillAction.dataset.action = "finish-now";
+      guardPillAction.hidden = false;
+    } else if (guard.phase === "overtime") {
+      guardPillText.textContent = `续看中（第 ${guard.extendCount} 次）· 还剩 ${formatMinSec(guard.remainingMs)}`;
+      guardPillAction.textContent = "提前收工";
+      guardPillAction.dataset.action = "close-tab";
+      guardPillAction.hidden = false;
+    }
+    if (!guardPill.matches(":popover-open")) {
+      try { guardPill.showPopover(); } catch { /* Retried in mount */ }
+    }
+  }
+
+  closePageBtn.addEventListener("click", () => {
+    chrome.runtime.sendMessage({type: "CLOSE_TAB"}).catch(() => {});
+  });
+  waitCancelBtn.addEventListener("click", () => {
+    chrome.runtime.sendMessage({type: "CLOSE_TAB"}).catch(() => {});
+  });
+  saveSpotBtn.addEventListener("click", async () => {
+    if (!blockedVideoSnap) {
+      chrome.runtime.sendMessage({type: "CLOSE_TAB"}).catch(() => {});
+      return;
+    }
+    try { await navigator.clipboard.writeText(blockedVideoSnap.url); } catch { /* Best-effort clipboard copy. */ }
+    await chrome.runtime.sendMessage({
+      type: "SAVE_SPOT",
+      url: blockedVideoSnap.url,
+      title: blockedVideoSnap.title,
+      timeSec: blockedVideoSnap.timeSec,
+      closeTab: true
+    }).catch(() => {});
+  });
+  extendLinkBtn.addEventListener("click", startExtendWait);
+  waitConfirmBtn.addEventListener("click", async () => {
+    if (extendingInFlight || waitConfirmBtn.disabled) return;
+    extendingInFlight = true;
+    waitConfirmBtn.disabled = true;
+    waitConfirmBtn.textContent = "正在开启 3 分钟…";
+    try {
+      const result = await chrome.runtime.sendMessage({type: "EXTEND_GUARD"});
+      if (result?.ok) {
+        data = result;
+        receivedAt = performance.now();
+        failure = false;
+        render();
+        resumePausedVideos();
+        void heartbeat();
+      } else {
+        extendingInFlight = false;
+        updateExtendWaitUI();
+      }
+    } catch {
+      extendingInFlight = false;
+      updateExtendWaitUI();
+    }
+  });
+  guardPillAction.addEventListener("click", async () => {
+    const action = guardPillAction.dataset.action;
+    if (action === "close-tab") {
+      chrome.runtime.sendMessage({type: "CLOSE_TAB"}).catch(() => {});
+    } else if (action === "finish-now") {
+      const result = await chrome.runtime.sendMessage({type: "FINISH_GUARD_NOW"}).catch(() => null);
+      if (result?.ok) {
+        data = result;
+        receivedAt = performance.now();
+        render();
+      }
+    }
+  });
+
+  // Prevent underlying page interaction, scrolling, or playback while blurred.
+  document.addEventListener("play", event => {
+    if (!guardBlocked) return;
+    const target = event.target;
+    if (target && typeof target.pause === "function") {
+      try { target.pause(); } catch { /* Ignore */ }
+    }
+  }, true);
+  document.addEventListener("playing", event => {
+    if (!guardBlocked) return;
+    const target = event.target;
+    if (target && typeof target.pause === "function") {
+      try { target.pause(); } catch { /* Ignore */ }
+    }
+  }, true);
+  window.addEventListener("keydown", event => {
+    if (!guardBlocked) return;
+    if (event.metaKey || event.ctrlKey) return; // Always keep browser shortcuts like Cmd+W / Cmd+T.
+    const path = event.composedPath();
+    if (path.includes(guardOverlay)) {
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  window.addEventListener("wheel", event => {
+    if (!guardBlocked) return;
+    if (event.composedPath().includes(guardOverlay)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, {capture: true, passive: false});
+  window.addEventListener("touchmove", event => {
+    if (!guardBlocked) return;
+    if (event.composedPath().includes(guardOverlay)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, {capture: true, passive: false});
 
   function viewport() {
     return {width: Math.min(innerWidth, document.documentElement?.clientWidth || innerWidth), height: innerHeight};
   }
   function updateSize(v) {
-    // Screen dimensions use logical pixels: Retina density must not double the
-    // card. Keep the laptop size, grow on larger displays, then fit the window.
     const screenWidth = screen.width || 1280;
     const screenHeight = screen.height || 800;
     const displayScale = .775 * Math.max(1, Math.min(screenWidth / 1280, screenHeight / 800));
@@ -194,7 +678,6 @@
   function place() {
     const v = viewport();
     updateSize(v);
-    // Animation transforms must not change the saved position or chart width.
     const r = {width: panel.offsetWidth, height: panel.offsetHeight};
     const maxX = Math.max(12, v.width - r.width - 12);
     const maxY = Math.max(12, v.height - r.height - 12);
@@ -214,8 +697,6 @@
     const above = Math.max(0, y - 12 - gap);
     const below = Math.max(0, v.height - y - r.height - 12 - gap);
     const up = above > below;
-    // Statistics are reading content: keep their type comfortable even when
-    // the reminder deliberately grows on a projector or a large display.
     const statsScale = Math.min(1.15, Math.max(1, appliedScale));
     const width = r.width;
     const height = Math.min(660 * statsScale, up ? above : below);
@@ -224,29 +705,48 @@
     statsPanel.style.width = `${width}px`;
     statsPanel.style.maxHeight = `${height}px`;
     statsPanel.style.left = `${left}px`;
-    // Measure after changing the width; the viewer can shrink to its content.
     const top = up ? y - gap - statsPanel.getBoundingClientRect().height : y + r.height + gap;
     statsPanel.style.top = `${top}px`;
   }
   function mount(raise = false) {
     if (!document.documentElement) return;
-    // Container fullscreen stays interactive; replaced video elements use the top layer.
     const fs = document.fullscreenElement;
     const parent = fs && !/^(VIDEO|IFRAME|CANVAS|IMG)$/.test(fs.tagName) ? fs : document.documentElement;
     if (host.parentNode !== parent) {
       if (panel.matches(":popover-open")) panel.hidePopover();
       if (statsPanel.matches(":popover-open")) statsPanel.hidePopover();
+      if (guardPill.matches(":popover-open")) guardPill.hidePopover();
+      if (guardOverlay.matches(":popover-open")) guardOverlay.hidePopover();
       parent.appendChild(host);
     }
     host.removeAttribute("hidden");
     if (host.hasAttribute("style")) host.removeAttribute("style");
-    if (raise && panel.matches(":popover-open")) panel.hidePopover();
-    if (raise && statsPanel.matches(":popover-open")) statsPanel.hidePopover();
+    if (raise) {
+      if (panel.matches(":popover-open")) panel.hidePopover();
+      if (statsPanel.matches(":popover-open")) statsPanel.hidePopover();
+      if (guardPill.matches(":popover-open")) guardPill.hidePopover();
+      if (guardOverlay.matches(":popover-open")) guardOverlay.hidePopover();
+    }
+    if (guardBlocked) {
+      if (panel.matches(":popover-open")) panel.hidePopover();
+      if (statsPanel.matches(":popover-open")) statsPanel.hidePopover();
+      if (guardPill.matches(":popover-open")) guardPill.hidePopover();
+      if (!guardOverlay.matches(":popover-open")) {
+        try { guardOverlay.showPopover(); } catch { /* Retry on next render. */ }
+      }
+      return;
+    }
+    if (guardOverlay.matches(":popover-open")) guardOverlay.hidePopover();
     if (!panel.matches(":popover-open")) {
       try { panel.showPopover(); } catch { /* Retry after fullscreen finishes. */ }
     }
     if (statisticsOpen && !statsPanel.matches(":popover-open")) {
-      try { statsPanel.showPopover(); } catch { /* Fullscreen restoration retries on the next render. */ }
+      try { statsPanel.showPopover(); } catch { /* Retry on next render. */ }
+    }
+    const phase = data?.guard?.phase;
+    const showPill = phase === "buffer" || phase === "finishing" || phase === "overtime";
+    if (showPill && !guardPill.matches(":popover-open")) {
+      try { guardPill.showPopover(); } catch { /* Retry on next render. */ }
     }
     if (!drag) place();
   }
@@ -255,26 +755,14 @@
     repairQueued = true;
     queueMicrotask(() => { repairQueued = false; mount(); });
   }
-  panel.addEventListener("toggle", event => { if (event.newState === "closed") scheduleRepair(); });
+  panel.addEventListener("toggle", event => { if (event.newState === "closed" && !guardBlocked) scheduleRepair(); });
+  guardOverlay.addEventListener("toggle", event => { if (event.newState === "closed" && guardBlocked) scheduleRepair(); });
   new MutationObserver(scheduleRepair).observe(host, {attributes: true, attributeFilter: ["style", "hidden"]});
 
-  function videoPlayback() {
-    // Main players and visible feed previews both count while playing.
-    // Hidden/offscreen players cannot keep an unattended page running.
-    const videos = [...document.querySelectorAll("video, bwp-video")].filter(video => {
-      const r = video.getBoundingClientRect();
-      const style = getComputedStyle(video);
-      return typeof video.paused === "boolean" && r.width > 0 && r.height > 0
-        && r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth
-        && style.display !== "none" && style.visibility !== "hidden";
-    });
-    if (!videos.length) return "browsing";
-    if (videos.some(video => !video.paused && !video.ended)) return "playing";
-    return videos.every(video => video.ended) ? "ended" : "paused";
-  }
-  function updatePlayback() {
+  function updatePlayback(event) {
     const next = videoPlayback();
-    if (next === playback) return;
+    const forceFinishCheck = event?.type === "ended" && data?.guard?.phase === "finishing";
+    if (next === playback && !forceFinishCheck) return;
     playback = next;
     render();
     void heartbeat();
@@ -287,13 +775,11 @@
     }
   }
   function recordInteraction(event) {
-    if ((event && !event.isTrusted) || document.visibilityState !== "visible") return;
+    if ((event && !event.isTrusted) || document.visibilityState !== "visible" || guardBlocked) return;
     const wasIdle = Date.now() >= lastInteractionAt + C.INTERACTION_TIMEOUT;
     lastInteractionAt = Date.now();
     scheduleIdleCheck();
     const sinceSent = performance.now() - lastInteractionSentAt;
-    // Send the first/resuming interaction immediately and throttle continuous
-    // movement to one write per second, keeping the final event timestamp.
     if (wasIdle || sinceSent >= 1000) {
       clearTimeout(interactionHeartbeatTimer);
       interactionHeartbeatTimer = undefined;
@@ -308,8 +794,6 @@
     }
     if (wasIdle) render();
   }
-  // Scroll events also fire for script-driven movement. The input events
-  // below cover wheel/touch/keyboard/scrollbar use without counting auto-scroll.
   for (const event of ["pointermove", "pointerdown", "click", "keydown", "wheel", "touchmove"]) {
     document.addEventListener(event, recordInteraction, {capture: true, passive: true});
   }
@@ -320,57 +804,65 @@
   new MutationObserver(() => {
     if (playbackCheckQueued) return;
     playbackCheckQueued = true;
-    queueMicrotask(() => { playbackCheckQueued = false; updatePlayback(); });
+    queueMicrotask(() => {
+      playbackCheckQueued = false;
+      updatePlayback();
+      if (focusHideActive) disableAutoplayIfNeeded();
+    });
   }).observe(document, {childList: true, subtree: true});
 
   function displayedDuration() {
     if (!data) return 0;
+    if (displayMode === "guard") return data.guard?.activeMs || 0;
     return displayMode === "session" ? data.sessionMs : data.date === C.dayKey() ? data.totalMs : 0;
-  }
-  function paintHeart(ms, live) {
-    const full = panel.dataset.milestone === "true";
-    heart.update(ms, live, full);
   }
   function render() {
     if (statisticsOpen && data) statistics.update(data);
+    if (data?.guard) updateGuardUI(data.guard);
     mount();
-    const modeLabel = displayMode === "session" ? "本次浏览" : "今日累计";
-    const nextLabel = displayMode === "session" ? "今日累计" : "本次浏览";
+    const modeLabel = MODE_LABEL[displayMode] || MODE_LABEL.guard;
+    const nextMode = MODES[(MODES.indexOf(displayMode) + 1) % MODES.length];
+    const nextLabel = MODE_LABEL[nextMode];
     panel.dataset.mode = displayMode;
     timeButton.setAttribute("aria-label", failure ? "请刷新页面以恢复记录" : `显示${modeLabel}，单击切换为${nextLabel}`);
-    timeButton.title = `当前显示${modeLabel}；单击切换为${nextLabel}；每天早上 6 点开始新一天的统计`;
+    timeButton.title = `当前显示${modeLabel}；单击切换为${nextLabel}`;
     if (!data) { panel.dataset.status = failure ? "error" : "connecting"; return; }
     const age = performance.now() - receivedAt;
     const countUntil = C.recordingUntil(playback, lastInteractionAt);
     const idle = countUntil !== null && Date.now() >= countUntil;
-    const live = data.running && document.visibilityState === "visible" && age < 3000 && !failure && !idle;
-    // Display committed intervals only. Local guesses can advance six seconds
-    // beyond the ledger and then roll back when a stopped snapshot arrives.
+    const live = data.running && document.visibilityState === "visible" && age < 3000 && !failure && !idle && !guardBlocked;
     const freshDay = data.date === C.dayKey();
     const total = freshDay ? data.totalMs : 0;
+    const guardMs = data.guard?.activeMs || 0;
     const duration = displayedDuration();
     timeEl.textContent = failure ? "请刷新页面" : C.format(duration);
-    paintHeart(duration, live);
+    heart.update(guardMs, live);
+    guardTimeEl.textContent = `${C.format(guardMs)} / 30:00`;
     totalEl.textContent = C.format(total);
     siteEl.textContent = C.format(freshDay ? data.siteMs : 0);
     sessionEl.textContent = C.format(data.sessionMs);
-    statusEl.textContent = failure ? "请刷新恢复记录" : age >= 3000 ? "连接恢复中"
+    statusEl.textContent = failure ? "请刷新恢复记录"
+      : guardBlocked ? "已满 30 分钟 · 暂停计时"
+      : age >= 3000 ? "连接恢复中"
       : idle ? "5 秒未操作 · 不计时"
       : live ? "正在记录" : "后台不计时";
-    panel.dataset.status = failure ? "error" : live ? "running" : idle ? "paused" : "background";
-    panel.dataset.level = total >= 3600000 ? "hot" : total >= 1800000 ? "warm" : "normal";
-    noteEl.textContent = total >= 3600000 ? "今天已超过 1 小时，先放下休息一下。"
-      : total >= 1800000 ? "今天已超过 30 分钟，记得休息。"
-      : "单击时间切换 · 拖动调整位置";
+    panel.dataset.status = failure ? "error" : live ? "running" : idle || guardBlocked ? "paused" : "background";
+    const g = data.guard;
+    if (g?.phase === "overtime") {
+      noteEl.textContent = `续看中（第 ${g.extendCount} 次）· 还剩 ${formatMinSec(g.remainingMs)}`;
+    } else if (g?.phase === "buffer") {
+      noteEl.textContent = `距 30 分钟全屏模糊还有 ${formatMinSec(g.remainingMs)}`;
+    } else if (g?.phase === "finishing") {
+      noteEl.textContent = "已满 30 分钟 · 当前视频结束后暂停";
+    } else {
+      noteEl.textContent = "满 30 分钟将全屏模糊提醒 · 离开 45 分钟重置";
+    }
   }
   function toggleDisplayMode() {
-    displayMode = displayMode === "today" ? "session" : "today";
-    milestoneReading = null;
-    stopMilestone();
+    displayMode = MODES[(MODES.indexOf(displayMode) + 1) % MODES.length];
     modeRevision++;
     render();
-    // This preference is separate from the ledger; switching never changes either timer.
-    try { chrome.storage.local.set({displayMode}).catch(() => {}); } catch { /* A reloaded extension needs a page refresh. */ }
+    try { chrome.storage.local.set({displayMode}).catch(() => {}); } catch { /* Reloaded extension needs refresh. */ }
   }
   timeButton.addEventListener("click", toggleDisplayMode);
   function toggleStatistics(open = !statisticsOpen) {
@@ -383,7 +875,7 @@
       void heartbeat();
     } else {
       if (statsPanel.matches(":popover-open")) statsPanel.hidePopover();
-      statsButton.focus();
+      if (!guardBlocked) statsButton.focus();
     }
   }
   statsButton.addEventListener("click", () => toggleStatistics());
@@ -395,26 +887,30 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local" || !changes.displayMode) return;
     modeRevision++;
-    displayMode = changes.displayMode.newValue === "session" ? "session" : "today";
-    milestoneReading = null;
-    stopMilestone();
+    const next = changes.displayMode.newValue;
+    displayMode = MODES.includes(next) ? next : "guard";
     render();
   });
   chrome.storage.local.get("displayMode").then(stored => {
     if (modeRevision) return;
-    displayMode = stored.displayMode === "session" ? "session" : "today";
-    milestoneReading = null;
+    if (MODES.includes(stored.displayMode)) displayMode = stored.displayMode;
     render();
   }).catch(() => {});
+
   async function heartbeat() {
-    // Inspect the current DOM for every sample, including an autoplay player
-    // that was inserted after page load or did not emit a captured play event.
     playback = videoPlayback();
     host.dataset.playback = playback;
-    // Preserve every playback transition, even while an earlier request is in
-    // flight. A quick pause/resume must not become one continuous interval.
-    const message = {type: "HEARTBEAT", visible: document.visibilityState === "visible", playback,
-      lastInteractionAt, observedAt: Date.now()};
+    const videoInfo = inspectPrimaryVideo();
+    const pageReady = document.readyState === "complete" || document.readyState === "interactive";
+    const message = {
+      type: "HEARTBEAT",
+      visible: document.visibilityState === "visible",
+      playback,
+      videoInfo,
+      pageReady,
+      lastInteractionAt,
+      observedAt: Date.now()
+    };
     if (sending) { pendingHeartbeats.push(message); return; }
     sending = true;
     try {
@@ -426,10 +922,10 @@
         host.dataset.recording = String(result.running);
         host.dataset.recordingReason = result.reason || "unknown";
         host.dataset.workerVersion = result.version || "unknown";
+        host.dataset.guardPhase = result.guard?.phase || "normal";
         receivedAt = performance.now();
         failure = false;
         if (!positionLoaded) { position = result.position || position; positionLoaded = true; }
-        remindAtMilestone();
         next = pendingHeartbeats.shift();
       }
     } catch {
@@ -441,6 +937,7 @@
       render();
     }
   }
+
   function moveTo(x, y) {
     const v = viewport();
     const r = panel.getBoundingClientRect();
@@ -459,12 +956,10 @@
     if (event.target.closest(".stats-toggle")) return;
     if (event.button !== 0 || !event.isPrimary || !event.target.closest(".summary")) return;
     event.stopPropagation();
-    stopMilestone();
     const r = panel.getBoundingClientRect();
     suppressClick = false;
     drag = {pointerId: event.pointerId, x: event.clientX - r.left, y: event.clientY - r.top,
       startX: event.clientX, startY: event.clientY, moved: false};
-    // Capture on the button itself so a stationary click still reaches its native handler.
     (event.target.closest(".time-switch") || panel).setPointerCapture(event.pointerId);
   });
   panel.addEventListener("pointermove", event => {
@@ -495,27 +990,33 @@
     const directions = {ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20]};
     if (!directions[event.key]) return;
     event.preventDefault(); event.stopPropagation();
-    stopMilestone();
     const [dx, dy] = directions[event.key];
     const r = panel.getBoundingClientRect();
     moveTo(r.left + dx, r.top + dy); savePosition();
   });
-  document.addEventListener("fullscreenchange", () => { stopMilestone(); mount(true); void heartbeat(); });
+  document.addEventListener("fullscreenchange", () => { mount(true); void heartbeat(); });
   document.addEventListener("visibilitychange", () => {
-    milestoneReading = null;
-    stopMilestone();
-    if (document.visibilityState === "visible") recordInteraction();
-    else { clearTimeout(idleTimer); clearTimeout(interactionHeartbeatTimer); interactionHeartbeatTimer = undefined; }
-    render(); void heartbeat();
+    if (document.visibilityState === "visible") {
+      waitLastTick = performance.now();
+      recordInteraction();
+    } else {
+      clearTimeout(idleTimer);
+      clearTimeout(interactionHeartbeatTimer);
+      interactionHeartbeatTimer = undefined;
+    }
+    render();
+    void heartbeat();
   });
   window.addEventListener("pageshow", () => { recordInteraction(); mount(); void heartbeat(); });
   window.addEventListener("pagehide", () => {
     chrome.runtime.sendMessage({type: "HEARTBEAT", visible: false, playback, lastInteractionAt, observedAt: Date.now()}).catch(() => {});
   });
   window.addEventListener("focus", () => { recordInteraction(); });
-  window.addEventListener("resize", () => { stopMilestone(); place(); });
+  window.addEventListener("resize", () => { place(); });
   chrome.runtime.onMessage.addListener(message => { if (message.type === "REFRESH") void heartbeat(); });
-  if (!document.documentElement) document.addEventListener("DOMContentLoaded", () => mount(), {once: true});
+  if (!document.documentElement) {
+    document.addEventListener("DOMContentLoaded", () => { mount(); if (data?.guard) syncFocusStyle(data.guard); }, {once: true});
+  }
   mount();
   playback = videoPlayback();
   scheduleIdleCheck();

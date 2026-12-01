@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "别刷忘了 · 常驻时长提醒",
-  "version": "1.6.3",
+  "version": "2.0.0",
   "minimum_chrome_version": "120",
-  "description": "记录 B 站、小红书、YouTube 的浏览时长。手绘心形随时长填满，每 5 分钟放大停留、散成小花后回到空心，支持视频全屏。",
+  "description": "记录 B 站、小红书、YouTube 的浏览时长。连续刷满 30 分钟全屏模糊提醒，支持每次续看 3 分钟、记录观看进度与 45 分钟自动重置，不设每日上限。",
   "permissions": [
     "storage",
     "idle"

@@ -1,4 +1,4 @@
-/* Shared, dependency-free accounting. All durations are milliseconds. */
+/* Shared, dependency-free accounting and 30-minute session guard. All durations are milliseconds. */
 (() => {
   const SITES = [
     {id: "bilibili", domain: "bilibili.com", label: "B 站"},
@@ -8,6 +8,161 @@
   const MAX_GAP = 15000;
   const INTERACTION_TIMEOUT = 5000;
   const DAY_START_HOUR = 6;
+  const GUARD_LIMIT_MS = 30 * 60 * 1000;
+  const GUARD_BUFFER_MS = 5 * 60 * 1000;
+  const GUARD_EXTEND_MS = 3 * 60 * 1000;
+  const GUARD_GRACE_MS = 3 * 60 * 1000;
+  const GUARD_COOLDOWN_MS = 45 * 60 * 1000;
+  const GUARD_WAIT_SECONDS = 15;
+
+  function freshGuard() {
+    return {
+      activeMs: 0,
+      nextLimitMs: GUARD_LIMIT_MS,
+      extendCount: 0,
+      lastActiveAt: null,
+      limitReachedAt: null,
+      graceVideoKey: null,
+      graceDeadlineMs: null,
+      graceDone: false
+    };
+  }
+  function ensureGuard(state) {
+    if (!state.guard || typeof state.guard !== "object") {
+      state.guard = freshGuard();
+      return state.guard;
+    }
+    const g = state.guard;
+    if (!Number.isFinite(g.activeMs) || g.activeMs < 0) g.activeMs = 0;
+    if (!Number.isFinite(g.nextLimitMs) || g.nextLimitMs < GUARD_LIMIT_MS) g.nextLimitMs = GUARD_LIMIT_MS;
+    if (!Number.isInteger(g.extendCount) || g.extendCount < 0) g.extendCount = 0;
+    if (!Number.isFinite(g.lastActiveAt)) g.lastActiveAt = null;
+    if (!Number.isFinite(g.limitReachedAt)) g.limitReachedAt = null;
+    if (typeof g.graceVideoKey !== "string" || !g.graceVideoKey) g.graceVideoKey = null;
+    if (!Number.isFinite(g.graceDeadlineMs)) g.graceDeadlineMs = null;
+    g.graceDone = Boolean(g.graceDone);
+    return g;
+  }
+  function resetGuardIfCooledDown(state, now) {
+    const g = ensureGuard(state);
+    if (g.lastActiveAt !== null && now - g.lastActiveAt >= GUARD_COOLDOWN_MS) {
+      state.guard = freshGuard();
+      return true;
+    }
+    return false;
+  }
+  function canFinishCurrentVideo(videoInfo) {
+    return Boolean(videoInfo && typeof videoInfo.key === "string" && videoInfo.key
+      && videoInfo.playing && !videoInfo.ended && !videoInfo.loop
+      && Number.isFinite(videoInfo.durationSec) && videoInfo.durationSec >= 60
+      && Number.isFinite(videoInfo.remainingMs) && videoInfo.remainingMs > 0
+      && videoInfo.remainingMs <= GUARD_GRACE_MS);
+  }
+  function updateGuardGrace(state, videoInfo, visible = true, pageReady = true) {
+    const g = ensureGuard(state);
+    if (g.activeMs < g.nextLimitMs) {
+      g.graceVideoKey = null;
+      g.graceDeadlineMs = null;
+      return g;
+    }
+    if (g.extendCount > 0 || g.graceDone) {
+      g.graceVideoKey = null;
+      g.graceDeadlineMs = null;
+      g.graceDone = true;
+      return g;
+    }
+    if (g.graceVideoKey === null) {
+      if (visible && canFinishCurrentVideo(videoInfo)) {
+        g.graceVideoKey = videoInfo.key;
+        g.graceDeadlineMs = g.nextLimitMs + GUARD_GRACE_MS;
+      } else if (visible && pageReady) {
+        g.graceDone = true;
+      }
+      return g;
+    }
+    if (g.graceDeadlineMs !== null && g.activeMs >= g.graceDeadlineMs) {
+      g.graceVideoKey = null;
+      g.graceDeadlineMs = null;
+      g.graceDone = true;
+      return g;
+    }
+    if (!visible) return g;
+    if (videoInfo?.ended) {
+      g.graceVideoKey = null;
+      g.graceDeadlineMs = null;
+      g.graceDone = true;
+      return g;
+    }
+    if (videoInfo && videoInfo.key !== g.graceVideoKey) {
+      g.graceVideoKey = null;
+      g.graceDeadlineMs = null;
+      g.graceDone = true;
+      return g;
+    }
+    if (!videoInfo && pageReady) {
+      g.graceVideoKey = null;
+      g.graceDeadlineMs = null;
+      g.graceDone = true;
+    }
+    return g;
+  }
+  function guardStatus(guard, now) {
+    const g = ensureGuard({guard});
+    const cooldownRemainingMs = g.lastActiveAt !== null
+      ? Math.max(0, GUARD_COOLDOWN_MS - Math.max(0, now - g.lastActiveAt))
+      : 0;
+    const finishing = g.extendCount === 0 && !g.graceDone && g.activeMs >= g.nextLimitMs
+      && g.graceVideoKey !== null && g.graceDeadlineMs !== null && g.activeMs < g.graceDeadlineMs;
+    const blocked = g.activeMs >= g.nextLimitMs && !finishing;
+    const remainingMs = Math.max(0, g.nextLimitMs - g.activeMs);
+    const graceRemainingMs = finishing ? Math.max(0, g.graceDeadlineMs - g.activeMs) : 0;
+    let phase = "normal";
+    if (blocked) phase = "blocked";
+    else if (finishing) phase = "finishing";
+    else if (g.extendCount > 0) phase = "overtime";
+    else if (g.activeMs >= GUARD_LIMIT_MS - GUARD_BUFFER_MS) phase = "buffer";
+    return {
+      phase,
+      blocked,
+      hideRecommendations: phase !== "normal",
+      activeMs: g.activeMs,
+      nextLimitMs: g.nextLimitMs,
+      remainingMs,
+      graceRemainingMs,
+      extendCount: g.extendCount,
+      lastActiveAt: g.lastActiveAt,
+      limitReachedAt: g.limitReachedAt,
+      cooldownRemainingMs,
+      limitMs: GUARD_LIMIT_MS,
+      bufferMs: GUARD_BUFFER_MS,
+      extendMs: GUARD_EXTEND_MS,
+      cooldownMs: GUARD_COOLDOWN_MS,
+      waitSeconds: GUARD_WAIT_SECONDS
+    };
+  }
+  function extendGuard(state, now) {
+    if (resetGuardIfCooledDown(state, now)) return state.guard;
+    const g = ensureGuard(state);
+    g.extendCount += 1;
+    g.nextLimitMs = Math.max(g.activeMs, g.nextLimitMs) + GUARD_EXTEND_MS;
+    g.graceVideoKey = null;
+    g.graceDeadlineMs = null;
+    g.graceDone = true;
+    g.limitReachedAt = null;
+    g.lastActiveAt = now;
+    return g;
+  }
+  function finishGuardNow(state, now) {
+    const g = ensureGuard(state);
+    if (g.activeMs >= g.nextLimitMs) {
+      g.graceVideoKey = null;
+      g.graceDeadlineMs = null;
+      g.graceDone = true;
+      g.limitReachedAt ??= now;
+    }
+    return g;
+  }
+
   function recordingUntil(playback, lastInteractionAt) {
     if (playback === "playing") return null;
     return Number.isFinite(lastInteractionAt) ? lastInteractionAt + INTERACTION_TIMEOUT : 0;
@@ -29,11 +184,14 @@
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   }
   function freshState(epoch) {
-    return {version: 4, epoch, days: {}, hours: {}, sessions: {}, active: null, position: {x: 1, y: 0}};
+    return {version: 4, epoch, days: {}, hours: {}, sessions: {}, active: null, position: {x: 1, y: 0}, guard: freshGuard()};
   }
   function upgradeState(ledger, now = Date.now()) {
     const next = structuredClone(ledger);
-    if (next.version === 4) return next;
+    if (next.version === 4) {
+      ensureGuard(next);
+      return next;
+    }
     // Before 06:00, all of the current calendar day's existing time belongs
     // to the previous usage day. Older aggregates have no hourly breakdown.
     const d = new Date(now);
@@ -57,6 +215,7 @@
       shared.ms += session.ms;
     }
     next.sessions = sessions;
+    ensureGuard(next);
     next.version = 4;
     return next;
   }
@@ -93,6 +252,10 @@
       addInterval(state.days, a.site, a.at, end, state.hours ||= {});
       const session = state.sessions[a.site];
       if (session?.site === a.site) session.ms += delta;
+      const g = ensureGuard(state);
+      g.activeMs += delta;
+      g.lastActiveAt = end;
+      if (g.activeMs >= g.nextLimitMs && g.limitReachedAt === null) g.limitReachedAt = end;
     }
     a.at = now;
     if (Number.isFinite(a.countUntil) && now >= a.countUntil) state.active = null;
@@ -103,5 +266,10 @@
     return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
       .map(n => String(n).padStart(2, "0")).join(":");
   }
-  globalThis.AwareCore = {SITES, MAX_GAP, INTERACTION_TIMEOUT, DAY_START_HOUR, recordingUntil, siteForUrl, dayKey, freshState, upgradeState, addInterval, advance, total, format};
+  globalThis.AwareCore = {
+    SITES, MAX_GAP, INTERACTION_TIMEOUT, DAY_START_HOUR,
+    GUARD_LIMIT_MS, GUARD_BUFFER_MS, GUARD_EXTEND_MS, GUARD_GRACE_MS, GUARD_COOLDOWN_MS, GUARD_WAIT_SECONDS,
+    freshGuard, ensureGuard, resetGuardIfCooledDown, updateGuardGrace, guardStatus, extendGuard, finishGuardNow,
+    recordingUntil, siteForUrl, dayKey, freshState, upgradeState, addInterval, advance, total, format
+  };
 })();
