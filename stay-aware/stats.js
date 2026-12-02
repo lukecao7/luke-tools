@@ -13,7 +13,7 @@
 .stats-view header { display: flex; gap: calc(10px * var(--stats-scale, 1)); align-items: center; margin-bottom: calc(16px * var(--stats-scale, 1)); }
 .stats-view h1 { white-space: nowrap; font-size: calc(16px * var(--stats-scale, 1)); margin: 0; font-weight: 600; }
 .stats-view header p { white-space: nowrap; font-size: calc(12px * var(--stats-scale, 1)); color: #7a7389; margin: calc(3px * var(--stats-scale, 1)) 0 0; }
-.stats-view .badge { flex-shrink: 0; white-space: nowrap; margin-left: auto; padding: calc(4px * var(--stats-scale, 1)) calc(7px * var(--stats-scale, 1)); border-radius: calc(5px * var(--stats-scale, 1)); background: #f5f3fc; color: #7461a0; font-size: calc(11px * var(--stats-scale, 1)); }
+.stats-view .badge { flex-shrink: 0; white-space: nowrap; margin-left: auto; padding: calc(4px * var(--stats-scale, 1)) calc(7px * var(--stats-scale, 1)); border-radius: calc(5px * var(--stats-scale, 1)); background: #fdf2f4; color: #b52343; font-size: calc(11px * var(--stats-scale, 1)); }
 .stats-view .total { display: flex; align-items: center; justify-content: space-between; gap: calc(16px * var(--stats-scale, 1)); background: #f7f6fa; border-radius: calc(10px * var(--stats-scale, 1)); padding: calc(12px * var(--stats-scale, 1)) calc(16px * var(--stats-scale, 1)); }
 .stats-view .total span { font-size: calc(12px * var(--stats-scale, 1)); color: #777180; }
 .stats-view .total strong { display: block; margin-top: calc(3px * var(--stats-scale, 1)); color: #534d66;
@@ -21,6 +21,12 @@
   font-variant-numeric: tabular-nums; white-space: nowrap; font-size: calc(28px * var(--stats-scale, 1)); line-height: 1.25; font-weight: 600; letter-spacing: -.5px; }
 .stats-view .total small { display: block; text-align: right; font-size: calc(11px * var(--stats-scale, 1)); line-height: 1.7; color: #8a8494; }
 .stats-view .total .stats-date { display: block; color: #696372; font-size: inherit; }
+.stats-view .round-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: calc(10px * var(--stats-scale, 1)); padding: calc(9px * var(--stats-scale, 1)) calc(14px * var(--stats-scale, 1));
+  border-radius: calc(9px * var(--stats-scale, 1)); background: #fff8f7; border: 1px solid #f4dfe3;
+  font-size: calc(12px * var(--stats-scale, 1)); color: #6e454e; }
+.stats-view .round-bar strong { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums; font-weight: 600; color: #a82846; white-space: nowrap; }
 .stats-view .distribution-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: calc(16px * var(--stats-scale, 1)) 0 calc(2px * var(--stats-scale, 1)); }
 .stats-view .distribution-heading h2 { margin: 0; font-size: calc(12px * var(--stats-scale, 1)); font-weight: 600; color: #696372; }
 .stats-view .distribution-heading span { font-size: calc(10px * var(--stats-scale, 1)); color: #938c9d; }
@@ -76,10 +82,12 @@
   .stats-view .total small { text-align: left; }
   .stats-view .total .stats-date { display: inline; margin-right: 6px; }
   .stats-view .badge { display: none; }
+  .stats-view .round-bar { flex-direction: column; align-items: flex-start; gap: 3px; }
 }
 `;
   const C = AwareCore;
   const HOURS = Array.from({length: 24}, (_, index) => (index + C.DAY_START_HOUR) % 24);
+
 function duration(ms) {
   const seconds = Math.floor(Math.max(0, ms) / 1000);
   if (!seconds) return ms > 0 ? "不足 1 秒" : "0 分钟";
@@ -88,6 +96,13 @@ function duration(ms) {
   if (seconds % 3600 >= 60) parts.push(`${Math.floor(seconds / 60) % 60} 分`);
   if (seconds % 60) parts.push(`${seconds % 60} 秒`);
   return parts.join(" ");
+}
+function formatCooldownRemaining(ms) {
+  const totalMins = Math.max(1, Math.ceil((ms || 0) / 60000));
+  const hours = Math.floor(totalMins / 60);
+  const mins = totalMins % 60;
+  if (hours === 0) return `${mins} 分钟`;
+  return mins === 0 ? `${hours} 小时` : `${hours} 小时 ${mins} 分钟`;
 }
 function hourLabel(hour) {
   return `${hour < C.DAY_START_HOUR ? "次日 " : ""}${String(hour).padStart(2, "0")}:00–${hour === 23 ? "次日 00" : String(hour + 1).padStart(2, "0")}:00`;
@@ -187,14 +202,17 @@ function siteCard(site) {
     const view = document.createElement("div");
     view.className = "stats-view";
     view.innerHTML = `<style>${STYLE}</style>
-      ${showBrand ? '<header><img src="icons/48.png" width="32" height="32" alt=""><div class="brand-text"><h1>别刷忘了</h1><p>网页使用时长</p></div><span class="badge">常驻提醒</span></header>' : ''}
+      ${showBrand ? '<header><img src="icons/48.png" width="32" height="32" alt=""><div class="brand-text"><h1>别刷忘了</h1><p>30 分钟收尾提醒 · 不设每日上限</p></div><span class="badge">满 30 分钟模糊提醒</span></header>' : ''}
       <section class="total"><div><span>今日累计</span><strong class="stats-total">00:00:00</strong></div><small class="stats-status">正在读取记录</small></section>
+      <div class="round-bar"><span class="round-label">本轮连续浏览</span><strong class="round-value">00:00 / 30:00</strong></div>
       <div class="distribution-heading"><h2>每小时分布</h2><span>满格 60 分钟 · 浅色为次日</span></div>
       <section class="sites" aria-label="各网站使用时长与小时分布"></section>
       <details class="history"><summary>最近记录</summary><div class="history-rows"></div></details>
-      <footer><span class="footer-dot"></span>仅记录前台浏览 · 本机保存 90 个使用日</footer>`;
+      <footer><span class="footer-dot"></span>离开 3 小时自动重置本轮 · 本机保存 90 天</footer>`;
     const cards = C.SITES.map(siteCard);
     view.querySelector(".sites").replaceChildren(...cards.map(card => card.element));
+    const roundLabel = view.querySelector(".round-label");
+    const roundValue = view.querySelector(".round-value");
     container.append(view);
     return {
       update(data) {
@@ -204,6 +222,22 @@ function siteCard(site) {
         date.className = "stats-date";
         date.textContent = data.date;
         status.replaceChildren(date, "06:00 – 次日 06:00");
+        const g = data.guard;
+        if (g) {
+          if (g.phase === "blocked") {
+            roundLabel.textContent = `本轮已满 30 分钟 · 离开满 3 小时重置（还差约 ${formatCooldownRemaining(g.cooldownRemainingMs)}）`;
+            roundValue.textContent = C.format(g.activeMs);
+          } else if (g.phase === "overtime") {
+            roundLabel.textContent = `续看中（第 ${g.extendCount} 次）· 距下次提醒`;
+            roundValue.textContent = C.format(g.remainingMs);
+          } else if (g.phase === "finishing") {
+            roundLabel.textContent = "已满 30 分钟 · 看完当前这条后暂停";
+            roundValue.textContent = C.format(g.activeMs);
+          } else {
+            roundLabel.textContent = g.phase === "buffer" ? "本轮即将满 30 分钟（收尾缓冲中）" : "本轮连续浏览（满 30 分钟全屏模糊）";
+            roundValue.textContent = `${C.format(g.activeMs)} / 00:30:00`;
+          }
+        }
         cards.forEach(card => card.update(data));
         view.querySelector(".history-rows").replaceChildren(...(data.history.length ? data.history : [{date: data.date, ms: 0}]).map(d => row(d.date, d.ms)));
       },
