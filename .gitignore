@@ -17,3 +17,8 @@ longform-reader/tmp/
 /pdf-merger/pdf_downloads/
 /pdf-merger/debug.html
 /pdf-merger/*.pdf
+
+# 独立 Git 仓库（避免与 lifetools 主仓产生嵌套仓库冲突）
+/agent-sync-board/
+/agent-sync-growth-panel/
+/xhs-launch-assets/
